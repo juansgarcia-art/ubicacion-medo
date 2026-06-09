@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Inventario de Medicamentos — OneDrive</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://alcdn.msauth.net/browser/2.38.3/js/msal-browser.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+/* ── reset ── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --teal:      #0F6E56;
+  --teal-mid:  #1D9E75;
+  --teal-lite: #E1F5EE;
+  --teal-9:    #9FE1CB;
+  --gray-bg:   #F7F6F2;
+  --gray-bd:   #D8D6CE;
+  --gray-mute: #888780;
+  --gray-dark: #2C2C2A;
+  --red:       #A32D2D;
+  --red-lite:  #FCEBEB;
+  --amber:     #BA7517;
+  --amber-lt:  #FAEEDA;
+  --green-lt:  #EAF3DE;
+  --green:     #3B6D11;
+  --white:     #FFFFFF;
+  --mono:      'IBM Plex Mono', monospace;
+  --sans:      'IBM Plex Sans', sans-serif;
+}
+
+body {
+  font-family: var(--sans);
+  background: var(--gray-bg);
+  color: var(--gray-dark);
+  min-height: 100vh;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* ── layout ── */
+.topbar {
+  background: var(--teal);
+  color: #fff;
+  padding: 0 2rem;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+.topbar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500;
+  font-size: 15px;
+  letter-spacing: .01em;
+}
+.topbar-brand .rx {
+  font-family: var(--mono);
+  font-size: 18px;
+  font-weight: 500;
+  background: rgba(255,255,255,.18);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+.topbar-right { display: flex; align-items: center; gap: 10px; }
+
+.container { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1.5rem 4rem; }
+
+/* ── auth card ── */
+.auth-wrap {
+  min-height: calc(100vh - 52px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.auth-card {
+  background: var(--white);
+  border: 1px solid var(--gray-bd);
+  border-radius: 12px;
+  padding: 2.5rem 2rem;
+  width: 100%;
+  max-width: 420px;
+  text-align: center;
+}
+.auth-card .icon { font-size: 40px; margin-bottom: 1rem; }
+.auth-card h2 { font-size: 20px; font-weight: 500; margin-bottom: .5rem; }
+.auth-card p { color: var(--gray-mute); font-size: 13px; margin-bottom: 1.5rem; }
+.auth-card .steps {
+  text-align: left;
+  background: var(--gray-bg);
+  border-radius: 8px;
+  padding: 1rem;
+  margin-bottom: 1.5rem;
+  font-size: 12px;
+  color: var(--gray-mute);
+  line-height: 1.8;
+}
+.auth-card .steps strong { color: var(--gray-dark); }
+
+/* ── setup banner ── */
+.setup-banner {
+  background: var(--amber-lt);
+  border: 1px solid #FAC775;
+  border-radius: 8px;
+  padding: .75rem 1rem;
+  font-size: 13px;
+  color: var(--amber);
+  margin-bottom: 1.25rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.setup-banner code {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: rgba(0,0,0,.07);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+/* ── notice ── */
+.notice {
+  border-radius: 8px;
+  padding: .65rem 1rem;
+  font-size: 13px;
+  margin-bottom: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.notice.info    { background: var(--amber-lt); color: var(--amber); }
+.notice.success { background: var(--green-lt); color: var(--green); }
+.notice.error   { background: var(--red-lite); color: var(--red); }
+
+/* ── tabs ── */
+.tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--gray-bd);
+  margin-bottom: 1.25rem;
+}
+.tab {
+  padding: 9px 18px;
+  font-size: 13px;
+  font-family: var(--sans);
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--gray-mute);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: all .15s;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tab.active { color: var(--teal); border-bottom-color: var(--teal); font-weight: 500; }
+.tab:hover:not(.active) { color: var(--gray-dark); }
+.panel { display: none; }
+.panel.active { display: block; }
+
+/* ── toolbar ── */
+.toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+.toolbar input[type=text] {
+  flex: 1;
+  min-width: 180px;
+  font-size: 13px;
+  font-family: var(--sans);
+  padding: 7px 11px;
+  border: 1px solid var(--gray-bd);
+  border-radius: 6px;
+  background: var(--white);
+  color: var(--gray-dark);
+  outline: none;
+}
+.toolbar input[type=text]:focus { border-color: var(--teal-mid); }
+
+/* ── buttons ── */
+.btn {
+  padding: 7px 14px;
+  font-size: 13px;
+  font-family: var(--sans);
+  border: 1px solid var(--gray-bd);
+  border-radius: 6px;
+  background: var(--white);
+  color: var(--gray-dark);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: background .12s;
+}
+.btn:hover { background: var(--gray-bg); }
+.btn:active { transform: scale(.98); }
+.btn.primary { background: var(--teal); color: #fff; border-color: var(--teal); }
+.btn.primary:hover { background: var(--teal-mid); }
+.btn.primary:disabled { background: var(--gray-mute); border-color: var(--gray-mute); cursor: not-allowed; }
+.btn.ms { background: #0078d4; color: #fff; border-color: #0078d4; font-size: 14px; padding: 10px 20px; }
+.btn.ms:hover { background: #106ebe; }
+.sync-spin { animation: spin 1s linear infinite; display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── table ── */
+.grid-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--gray-bd);
+  border-radius: 10px;
+  background: var(--white);
+}
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th {
+  background: var(--gray-bg);
+  padding: 9px 12px;
+  text-align: left;
+  font-weight: 500;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--gray-mute);
+  border-bottom: 1px solid var(--gray-bd);
+  position: sticky;
+  top: 0;
+}
+td {
+  padding: 8px 12px;
+  border-bottom: 1px solid #F0EEE8;
+  color: var(--gray-dark);
+  vertical-align: middle;
+}
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: #FAFAF8; }
+td input {
+  width: 100%;
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  font-family: var(--sans);
+  color: var(--gray-dark);
+  outline: none;
+  padding: 3px 5px;
+}
+td input:focus { background: var(--teal-lite); border-radius: 4px; }
+td input[type=number] { text-align: right; font-family: var(--mono); }
+.carton-input { font-family: var(--mono) !important; font-size: 12px !important; }
+
+/* ── badges ── */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 500;
+}
+.b-carton   { background: var(--teal-lite); color: var(--teal); }
+.b-found    { background: var(--green-lt); color: var(--green); }
+.b-missing  { background: var(--red-lite); color: var(--red); }
+.b-syncing  { background: var(--amber-lt); color: var(--amber); }
+
+/* ── del btn ── */
+.del-btn {
+  padding: 3px 7px;
+  font-size: 12px;
+  border: none;
+  background: transparent;
+  color: #aaa;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.del-btn:hover { background: var(--red-lite); color: var(--red); }
+
+/* ── drop zone ── */
+.drop-zone {
+  border: 2px dashed var(--gray-bd);
+  border-radius: 10px;
+  padding: 2.5rem;
+  text-align: center;
+  cursor: pointer;
+  transition: all .2s;
+  background: var(--white);
+}
+.drop-zone:hover, .drop-zone.drag { border-color: var(--teal-mid); background: var(--teal-lite); }
+.drop-zone .dz-icon { font-size: 36px; margin-bottom: .75rem; }
+.drop-zone p { font-size: 14px; color: var(--gray-mute); }
+.drop-zone .hint { font-size: 12px; color: #aaa; margin-top: 4px; }
+#file-input { display: none; }
+
+/* ── stats row ── */
+.stats-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 1rem; }
+.stat {
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: var(--white);
+  border: 1px solid var(--gray-bd);
+  font-size: 12px;
+  color: var(--gray-mute);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 90px;
+}
+.stat span { font-size: 22px; font-weight: 500; color: var(--gray-dark); font-family: var(--mono); }
+
+/* ── sync status bar ── */
+.sync-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--gray-mute);
+  margin-bottom: 1rem;
+  padding: 7px 12px;
+  background: var(--white);
+  border: 1px solid var(--gray-bd);
+  border-radius: 8px;
+}
+.sync-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--gray-bd);
+  flex-shrink: 0;
+}
+.sync-dot.ok   { background: var(--teal-mid); }
+.sync-dot.busy { background: var(--amber); animation: pulse 1s infinite; }
+.sync-dot.err  { background: var(--red); }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+/* ── user pill ── */
+.user-pill {
+  display: flex; align-items: center; gap: 8px;
+  background: rgba(255,255,255,.15);
+  border-radius: 20px;
+  padding: 4px 12px 4px 6px;
+  font-size: 12px;
+  color: #fff;
+}
+.user-avatar {
+  width: 24px; height: 24px; border-radius: 50%;
+  background: rgba(255,255,255,.25);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 500;
+}
+
+/* ── config modal ── */
+.modal-bg {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,.45);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 200;
+}
+.modal {
+  background: var(--white);
+  border-radius: 12px;
+  padding: 2rem;
+  width: 100%; max-width: 520px;
+  border: 1px solid var(--gray-bd);
+}
+.modal h3 { font-size: 16px; font-weight: 500; margin-bottom: 1rem; }
+.field { margin-bottom: 1rem; }
+.field label { font-size: 12px; color: var(--gray-mute); display: block; margin-bottom: 4px; text-transform: uppercase; letter-spacing: .05em; }
+.field input, .field select {
+  width: 100%;
+  font-size: 13px;
+  font-family: var(--mono);
+  padding: 8px 10px;
+  border: 1px solid var(--gray-bd);
+  border-radius: 6px;
+  background: var(--gray-bg);
+  color: var(--gray-dark);
+  outline: none;
+}
+.field input:focus, .field select:focus { border-color: var(--teal-mid); background: var(--white); }
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1.25rem; }
+
+/* ── responsive ── */
+@media(max-width:600px){
+  .container { padding: 1rem; }
+  .topbar { padding: 0 1rem; }
+}
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div class="topbar">
+  <div class="topbar-brand">
+    <span class="rx">Rx</span>
+    Inventario de Medicamentos
+  </div>
+  <div class="topbar-right" id="topbar-right">
+    <button class="btn ms" onclick="signIn()" id="btn-signin">
+      🪟 Iniciar sesión con Microsoft
+    </button>
+  </div>
+</div>
+
+<!-- AUTH SCREEN -->
+<div class="auth-wrap" id="auth-screen">
+  <div class="auth-card">
+    <div class="icon">💊</div>
+    <h2>Control de ubicaciones</h2>
+    <p>Matriz de medicamentos por cartón, sincronizada con tu Excel en OneDrive / SharePoint.</p>
+    <div class="steps">
+      <strong>Antes de iniciar sesión configura:</strong><br>
+      1. Abre <strong>portal.azure.com</strong> → Registros de aplicaciones<br>
+      2. Nueva aplicación → SPA → URI de redireccionamiento: <code>file:///</code> o tu dominio<br>
+      3. Permisos: <code>Files.ReadWrite</code> + <code>Sites.ReadWrite.All</code><br>
+      4. Copia el <strong>Client ID</strong> y pégalo en ⚙ Configuración abajo
+    </div>
+    <button class="btn" onclick="showConfig()" style="width:100%;justify-content:center;margin-bottom:.75rem">
+      ⚙ Configurar Client ID de Azure
+    </button>
+    <button class="btn ms" onclick="signIn()" style="width:100%;justify-content:center">
+      🪟 Iniciar sesión con Microsoft 365
+    </button>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div class="container" id="app-screen" style="display:none">
+
+  <div class="setup-banner" id="setup-banner" style="display:none">
+    ⚠ Usando Client ID de demostración. Para conectar tu OneDrive real haz clic en
+    <button class="btn" onclick="showConfig()" style="padding:3px 10px;font-size:12px;margin-left:4px">⚙ Configurar</button>
+  </div>
+
+  <div class="sync-bar">
+    <div class="sync-dot" id="sync-dot"></div>
+    <span id="sync-label">Sin conexión — trabajando en modo local</span>
+    <span style="flex:1"></span>
+    <button class="btn" onclick="syncNow()" style="padding:4px 10px;font-size:12px" id="btn-sync" disabled>
+      ↻ Sincronizar ahora
+    </button>
+    <button class="btn" onclick="showConfig()" style="padding:4px 10px;font-size:12px">⚙</button>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('matriz')">📋 Matriz de ubicaciones</button>
+    <button class="tab" onclick="switchTab('buscar')">🔍 Comparar archivo</button>
+  </div>
+
+  <!-- TAB MATRIZ -->
+  <div id="tab-matriz" class="panel active">
+    <div class="toolbar">
+      <input type="text" id="search-inv" placeholder="Buscar medicamento, cartón o ubicación…" oninput="renderTable()">
+      <button class="btn" onclick="addRow()">+ Agregar fila</button>
+      <button class="btn" onclick="exportCSV()">↓ Exportar CSV</button>
+      <button class="btn primary" id="btn-save" onclick="saveAll()">💾 Guardar en OneDrive</button>
+    </div>
+    <div class="grid-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:36px">#</th>
+            <th>Medicamento</th>
+            <th style="width:110px">Cartón</th>
+            <th style="width:130px">Ubicación</th>
+            <th style="width:80px;text-align:right">Stock</th>
+            <th style="width:36px"></th>
+          </tr>
+        </thead>
+        <tbody id="inv-body"></tbody>
+      </table>
+    </div>
+    <p id="row-count" style="font-size:12px;color:var(--gray-mute);margin-top:8px"></p>
+  </div>
+
+  <!-- TAB BUSCAR -->
+  <div id="tab-buscar" class="panel">
+    <div class="notice info">
+      📂 Sube un Excel o CSV con una columna de medicamentos. El sistema los cruzará contra el inventario y mostrará su cartón y ubicación.
+    </div>
+    <div class="drop-zone" id="drop-zone"
+      onclick="document.getElementById('file-input').click()"
+      ondragover="event.preventDefault();this.classList.add('drag')"
+      ondragleave="this.classList.remove('drag')"
+      ondrop="handleDrop(event)">
+      <div class="dz-icon">📄</div>
+      <p>Arrastra tu archivo aquí o haz clic para seleccionar</p>
+      <p class="hint">Formatos: .xlsx, .xls, .csv · La primera fila debe ser encabezado</p>
+    </div>
+    <input type="file" id="file-input" accept=".xlsx,.xls,.csv" onchange="handleFile(this.files[0])">
+
+    <div id="col-selector" style="display:none;margin:1rem 0;display:none;align-items:center;gap:10px">
+      <label style="font-size:13px;color:var(--gray-mute)">Columna con medicamentos:</label>
+      <select id="col-select"
+        style="font-size:13px;padding:6px 10px;border:1px solid var(--gray-bd);border-radius:6px;background:var(--white);color:var(--gray-dark);font-family:var(--sans)"
+        onchange="runMatch()"></select>
+    </div>
+
+    <div id="results-area"></div>
+  </div>
+
+</div>
+
+<!-- CONFIG MODAL -->
+<div class="modal-bg" id="cfg-modal" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+  <div class="modal">
+    <h3>⚙ Configuración de OneDrive</h3>
+    <div class="notice info">Registra la app en <strong>portal.azure.com</strong> → Registros de aplicaciones → Nueva → SPA → URI: <code style="font-family:monospace;font-size:11px">https://tu-dominio.com</code> o <code style="font-family:monospace;font-size:11px">http://localhost</code>. Permisos: Files.ReadWrite, Sites.ReadWrite.All</div>
+    <div class="field">
+      <label>Client ID de Azure (Application ID)</label>
+      <input type="text" id="cfg-clientid" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
+    </div>
+    <div class="field">
+      <label>Nombre del archivo Excel en OneDrive</label>
+      <input type="text" id="cfg-filename" placeholder="inventario_medicamentos.xlsx">
+    </div>
+    <div class="field">
+      <label>Hoja de cálculo (nombre de la pestaña)</label>
+      <input type="text" id="cfg-sheet" placeholder="Inventario">
+    </div>
+    <div class="field">
+      <label>Ubicación del archivo</label>
+      <select id="cfg-location">
+        <option value="onedrive">Mi OneDrive personal</option>
+        <option value="sharepoint">SharePoint / OneDrive corporativo</option>
+      </select>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" onclick="document.getElementById('cfg-modal').style.display='none'">Cancelar</button>
+      <button class="btn primary" onclick="saveConfig()">Guardar y reconectar</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════
+   CONFIG
+═══════════════════════════════════════════════ */
+let CFG = {
+  clientId: localStorage.getItem('cfg_clientId') || '',
+  fileName: localStorage.getItem('cfg_fileName') || 'inventario_medicamentos.xlsx',
+  sheetName: localStorage.getItem('cfg_sheetName') || 'Inventario',
+  location: localStorage.getItem('cfg_location') || 'onedrive'
+};
+
+const SCOPES = ['Files.ReadWrite', 'User.Read'];
+
+let msalApp = null;
+let account = null;
+let inventory = [];
+let nextId = 1;
+let isDirty = false;
+let fileId = null;
+
+/* ═══════════════════════════════════════════════
+   MSAL INIT
+═══════════════════════════════════════════════ */
+function initMsal() {
+  if (!CFG.clientId) return;
+  try {
+    msalApp = new msal.PublicClientApplication({
+      auth: {
+        clientId: CFG.clientId,
+        authority: 'https://login.microsoftonline.com/common',
+        redirectUri: window.location.href.split('?')[0].split('#')[0]
+      },
+      cache: { cacheLocation: 'localStorage', storeAuthStateInCookie: false }
+    });
+    const accounts = msalApp.getAllAccounts();
+    if (accounts.length > 0) {
+      account = accounts[0];
+      showApp();
+      loadFromOneDrive();
+    }
+  } catch(e) { console.error('MSAL init error:', e); }
+}
+
+async function signIn() {
+  if (!CFG.clientId) { showConfig(); return; }
+  if (!msalApp) initMsal();
+  try {
+    const resp = await msalApp.loginPopup({ scopes: SCOPES });
+    account = resp.account;
+    showApp();
+    await loadFromOneDrive();
+  } catch(e) {
+    setSyncStatus('err', 'Error de autenticación: ' + e.message);
+  }
+}
+
+async function getToken() {
+  if (!msalApp || !account) return null;
+  try {
+    const resp = await msalApp.acquireTokenSilent({ scopes: SCOPES, account });
+    return resp.accessToken;
+  } catch {
+    const resp = await msalApp.acquireTokenPopup({ scopes: SCOPES });
+    return resp.accessToken;
+  }
+}
+
+function signOut() {
+  if (msalApp && account) msalApp.logoutPopup({ account });
+  account = null;
+  document.getElementById('auth-screen').style.display = 'flex';
+  document.getElementById('app-screen').style.display = 'none';
+  document.getElementById('btn-signin').style.display = 'flex';
+}
+
+/* ═══════════════════════════════════════════════
+   SHOW APP
+═══════════════════════════════════════════════ */
+function showApp() {
+  document.getElementById('auth-screen').style.display = 'none';
+  document.getElementById('app-screen').style.display = 'block';
+  document.getElementById('btn-signin').style.display = 'none';
+
+  if (!CFG.clientId) {
+    document.getElementById('setup-banner').style.display = 'flex';
+  }
+
+  const initials = account ? (account.name||account.username||'?').split(' ').map(w=>w[0]).slice(0,2).join('').toUpperCase() : '?';
+  document.getElementById('topbar-right').innerHTML = `
+    <div class="user-pill">
+      <div class="user-avatar">${initials}</div>
+      ${account ? account.name || account.username : 'Usuario'}
+    </div>
+    <button class="btn" onclick="signOut()" style="background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.3);color:#fff;font-size:12px;padding:5px 10px">Salir</button>`;
+
+  loadLocal();
+  renderTable();
+}
+
+/* ═══════════════════════════════════════════════
+   GRAPH API — leer / escribir Excel en OneDrive
+═══════════════════════════════════════════════ */
+async function findOrCreateFile(token) {
+  const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+
+  // Buscar archivo
+  const searchResp = await fetch(
+    `https://graph.microsoft.com/v1.0/me/drive/root/search(q='${encodeURIComponent(CFG.fileName)}')`,
+    { headers }
+  );
+  const searchData = await searchResp.json();
+  const found = searchData.value?.find(f => f.name === CFG.fileName);
+  if (found) { fileId = found.id; return found.id; }
+
+  // Crear si no existe
+  const workbook = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([['ID','Medicamento','Carton','Ubicacion','Stock']]);
+  XLSX.utils.book_append_sheet(workbook, ws, CFG.sheetName);
+  const buf = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+  const createResp = await fetch(
+    `https://graph.microsoft.com/v1.0/me/drive/root:/${encodeURIComponent(CFG.fileName)}:/content`,
+    { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, body: new Blob([buf]) }
+  );
+  const created = await createResp.json();
+  fileId = created.id;
+  return created.id;
+}
+
+async function loadFromOneDrive() {
+  setSyncStatus('busy', 'Cargando desde OneDrive…');
+  document.getElementById('btn-sync').disabled = true;
+  try {
+    const token = await getToken();
+    if (!token) throw new Error('No autenticado');
+    const fid = await findOrCreateFile(token);
+
+    const resp = await fetch(
+      `https://graph.microsoft.com/v1.0/me/drive/items/${fid}/workbook/worksheets/${encodeURIComponent(CFG.sheetName)}/usedRange`,
+      { headers: { Authorization: 'Bearer ' + token } }
+    );
+    if (!resp.ok) throw new Error('No se pudo leer la hoja');
+    const data = await resp.json();
+    const rows = data.values || [];
+    if (rows.length > 1) {
+      inventory = rows.slice(1).filter(r => r[1]).map(r => ({
+        id: parseInt(r[0]) || nextId++,
+        nombre: r[1] || '',
+        carton: r[2] || '',
+        ubicacion: r[3] || '',
+        stock: parseInt(r[4]) || 0
+      }));
+      nextId = Math.max(...inventory.map(r=>r.id), 0) + 1;
+      saveLocal();
+    }
+    setSyncStatus('ok', 'Sincronizado con OneDrive · ' + new Date().toLocaleTimeString());
+    document.getElementById('btn-sync').disabled = false;
+    isDirty = false;
+    renderTable();
+  } catch(e) {
+    setSyncStatus('err', 'Error al cargar: ' + e.message);
+    document.getElementById('btn-sync').disabled = false;
+  }
+}
+
+async function saveToOneDrive() {
+  setSyncStatus('busy', 'Guardando en OneDrive…');
+  document.getElementById('btn-save').disabled = true;
+  try {
+    const token = await getToken();
+    if (!token) throw new Error('No autenticado');
+    const fid = fileId || await findOrCreateFile(token);
+
+    const aoa = [['ID','Medicamento','Carton','Ubicacion','Stock'],
+      ...inventory.map(r=>[r.id, r.nombre, r.carton, r.ubicacion, r.stock])];
+
+    // Usar Graph session para actualizar rango
+    const sessionResp = await fetch(
+      `https://graph.microsoft.com/v1.0/me/drive/items/${fid}/workbook/createSession`,
+      { method:'POST', headers:{ Authorization:'Bearer '+token,'Content-Type':'application/json' }, body: JSON.stringify({persistChanges:true}) }
+    );
+    const session = await sessionResp.json();
+    const sid = session.id;
+
+    const range = `A1:E${aoa.length}`;
+    await fetch(
+      `https://graph.microsoft.com/v1.0/me/drive/items/${fid}/workbook/worksheets/${encodeURIComponent(CFG.sheetName)}/range(address='${range}')`,
+      { method:'PATCH', headers:{ Authorization:'Bearer '+token,'Content-Type':'application/json','workbook-session-id':sid },
+        body: JSON.stringify({ values: aoa }) }
+    );
+    await fetch(
+      `https://graph.microsoft.com/v1.0/me/drive/items/${fid}/workbook/closeSession`,
+      { method:'POST', headers:{ Authorization:'Bearer '+token,'Content-Type':'application/json','workbook-session-id':sid }, body:'{}' }
+    );
+
+    saveLocal();
+    setSyncStatus('ok', 'Guardado en OneDrive · ' + new Date().toLocaleTimeString());
+    isDirty = false;
+    document.getElementById('btn-save').disabled = false;
+    document.getElementById('btn-sync').disabled = false;
+  } catch(e) {
+    setSyncStatus('err', 'Error al guardar: ' + e.message);
+    document.getElementById('btn-save').disabled = false;
+  }
+}
+
+/* ═══════════════════════════════════════════════
+   LOCAL STORAGE (fallback offline)
+═══════════════════════════════════════════════ */
+function loadLocal() {
+  try {
+    const raw = localStorage.getItem('med_inv');
+    if (raw) {
+      const p = JSON.parse(raw);
+      inventory = p.rows || [];
+      nextId = p.nextId || inventory.length + 1;
+    }
+  } catch(e) {}
+  if (!inventory.length) seedData();
+}
+
+function saveLocal() {
+  localStorage.setItem('med_inv', JSON.stringify({ rows: inventory, nextId }));
+}
+
+function seedData() {
+  const demo = [
+    ['Paracetamol 500mg','C-01','Estante A-1',120],
+    ['Amoxicilina 500mg','C-01','Estante A-1',80],
+    ['Ibuprofeno 400mg','C-02','Estante A-2',95],
+    ['Metformina 850mg','C-02','Estante A-2',60],
+    ['Losartán 50mg','C-03','Estante B-1',45],
+    ['Atorvastatina 20mg','C-03','Estante B-1',70],
+    ['Omeprazol 20mg','C-04','Estante B-2',110],
+    ['Azitromicina 500mg','C-05','Estante C-1',30],
+    ['Clonazepam 0.5mg','C-06','Estante C-2',25],
+    ['Enalapril 10mg','C-06','Estante C-2',55],
+  ];
+  inventory = demo.map(d => ({ id: nextId++, nombre: d[0], carton: d[1], ubicacion: d[2], stock: d[3] }));
+  saveLocal();
+}
+
+/* ═══════════════════════════════════════════════
+   TABLE
+═══════════════════════════════════════════════ */
+function renderTable() {
+  const q = document.getElementById('search-inv')?.value.trim().toLowerCase() || '';
+  const filtered = q
+    ? inventory.filter(r =>
+        r.nombre.toLowerCase().includes(q) ||
+        r.carton.toLowerCase().includes(q) ||
+        r.ubicacion.toLowerCase().includes(q))
+    : inventory;
+
+  document.getElementById('inv-body').innerHTML = filtered.map((r, i) => `
+    <tr data-id="${r.id}">
+      <td style="color:var(--gray-mute);font-size:11px;font-family:var(--mono)">${i+1}</td>
+      <td><input value="${esc(r.nombre)}" placeholder="Nombre del medicamento" onchange="upd(${r.id},'nombre',this.value)"></td>
+      <td><input class="carton-input" value="${esc(r.carton)}" placeholder="C-01" onchange="upd(${r.id},'carton',this.value)"></td>
+      <td><input value="${esc(r.ubicacion)}" placeholder="Estante A-1" onchange="upd(${r.id},'ubicacion',this.value)"></td>
+      <td><input type="number" min="0" value="${r.stock}" onchange="upd(${r.id},'stock',parseInt(this.value)||0)"></td>
+      <td><button class="del-btn" onclick="delRow(${r.id})" title="Eliminar fila">✕</button></td>
+    </tr>`).join('');
+
+  const el = document.getElementById('row-count');
+  if (el) el.textContent = `${filtered.length} de ${inventory.length} registros`;
+}
+
+function esc(s) { return String(s||'').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
+
+function upd(id, field, val) {
+  const r = inventory.find(x => x.id === id);
+  if (r) { r[field] = val; isDirty = true; saveLocal(); }
+}
+
+function addRow() {
+  inventory.push({ id: nextId++, nombre: '', carton: '', ubicacion: '', stock: 0 });
+  document.getElementById('search-inv').value = '';
+  isDirty = true;
+  renderTable();
+  setTimeout(() => {
+    const inputs = document.querySelectorAll('#inv-body tr:last-child input');
+    if (inputs[0]) inputs[0].focus();
+  }, 50);
+}
+
+function delRow(id) {
+  if (!confirm('¿Eliminar este medicamento?')) return;
+  inventory = inventory.filter(r => r.id !== id);
+  isDirty = true;
+  saveLocal();
+  renderTable();
+}
+
+function saveAll() {
+  saveLocal();
+  if (account) saveToOneDrive();
+  else { setSyncStatus('err', 'Inicia sesión para guardar en OneDrive'); }
+}
+
+function exportCSV() {
+  const rows = [['Medicamento','Cartón','Ubicación','Stock'],
+    ...inventory.map(r=>[r.nombre,r.carton,r.ubicacion,r.stock])];
+  const csv = rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = 'data:text/csv;charset=utf-8,\uFEFF' + encodeURIComponent(csv);
+  a.download = 'inventario_medicamentos.csv';
+  a.click();
+}
+
+function syncNow() { loadFromOneDrive(); }
+
+/* ═══════════════════════════════════════════════
+   COMPARAR ARCHIVO
+═══════════════════════════════════════════════ */
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('drop-zone').classList.remove('drag');
+  const f = e.dataTransfer.files[0];
+  if (f) handleFile(f);
+}
+
+let uploadedData = [];
+function handleFile(file) {
+  if (!file) return;
+  const ext = file.name.split('.').pop().toLowerCase();
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    let wb;
+    if (ext === 'csv') wb = XLSX.read(e.target.result, { type: 'string' });
+    else wb = XLSX.read(e.target.result, { type: 'array' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const data = XLSX.utils.sheet_to_json(ws, { header: 1 });
+    if (!data.length) return;
+    uploadedData = data;
+    const headers = data[0];
+    const sel = document.getElementById('col-select');
+    sel.innerHTML = headers.map((h,i)=>`<option value="${i}">${h||'Columna '+(i+1)}</option>`).join('');
+    const guess = headers.findIndex(h => /medic|nombre|product|farmac/i.test(String(h)));
+    if (guess >= 0) sel.value = guess;
+    document.getElementById('col-selector').style.display = 'flex';
+    runMatch();
+  };
+  if (ext === 'csv') reader.readAsText(file, 'utf-8');
+  else reader.readAsArrayBuffer(file);
+}
+
+function norm(s) {
+  return String(s||'').toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/[^a-z0-9]/g,' ').replace(/\s+/g,' ').trim();
+}
+
+function runMatch() {
+  const colIdx = parseInt(document.getElementById('col-select').value);
+  const names = uploadedData.slice(1).map(r=>r[colIdx]).filter(Boolean);
+  if (!names.length) return;
+
+  let found = 0, missing = 0;
+  const rows = names.map(name => {
+    const nn = norm(name);
+    const match = inventory.find(r => {
+      const rn = norm(r.nombre);
+      return rn.includes(nn) || nn.includes(rn) || rn === nn;
+    });
+    if (match) found++; else missing++;
+    return { name, match };
+  });
+
+  document.getElementById('results-area').innerHTML = `
+    <div class="stats-row" style="margin-top:1rem">
+      <div class="stat"><span>${names.length}</span>del archivo</div>
+      <div class="stat"><span style="color:var(--green)">${found}</span>encontrados</div>
+      <div class="stat"><span style="color:var(--red)">${missing}</span>no ubicados</div>
+    </div>
+    ${found > 0 ? `<div class="notice success">✅ ${found} medicamento(s) ubicados en la matriz</div>` : ''}
+    ${missing > 0 ? `<div class="notice info">⚠ ${missing} medicamento(s) no están en el inventario actual</div>` : ''}
+    <div class="grid-wrap">
+      <table>
+        <thead><tr>
+          <th style="width:36%">Medicamento (archivo)</th>
+          <th style="width:28%">Coincidencia en inventario</th>
+          <th style="width:16%">Cartón</th>
+          <th style="width:20%">Ubicación</th>
+        </tr></thead>
+        <tbody>
+          ${rows.map(({name,match}) => `<tr>
+            <td>${esc(name)}</td>
+            <td>${match
+              ? `<span class="badge b-found">✓ ${esc(match.nombre)}</span>`
+              : `<span class="badge b-missing">✗ No encontrado</span>`}</td>
+            <td>${match ? `<span class="badge b-carton">${esc(match.carton)}</span>` : '—'}</td>
+            <td style="font-size:12px;color:var(--gray-mute)">${match ? esc(match.ubicacion) : '—'}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div style="margin-top:10px;display:flex;gap:8px">
+      <button class="btn primary" onclick="exportResult(${JSON.stringify(rows).replace(/</g,'\\u003c')})">↓ Exportar resultado a Excel</button>
+    </div>`;
+}
+
+function exportResult(rows) {
+  const data = [
+    ['Medicamento (archivo)','Encontrado en inventario','Cartón','Ubicación'],
+    ...rows.map(({name,match}) => [name, match ? match.nombre : 'NO ENCONTRADO', match ? match.carton : '', match ? match.ubicacion : ''])
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(data);
+  ws['!cols'] = [{wch:35},{wch:35},{wch:12},{wch:18}];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Resultado');
+  XLSX.writeFile(wb, 'resultado_ubicaciones.xlsx');
+}
+
+/* ═══════════════════════════════════════════════
+   UI UTILS
+═══════════════════════════════════════════════ */
+function setSyncStatus(state, msg) {
+  const dot = document.getElementById('sync-dot');
+  const lbl = document.getElementById('sync-label');
+  if (!dot || !lbl) return;
+  dot.className = 'sync-dot ' + state;
+  lbl.textContent = msg;
+}
+
+function switchTab(t) {
+  document.querySelectorAll('.tab').forEach((el, i) =>
+    el.classList.toggle('active', ['matriz','buscar'][i] === t));
+  document.querySelectorAll('.panel').forEach(el => el.classList.remove('active'));
+  document.getElementById('tab-' + t).classList.add('active');
+}
+
+function showConfig() {
+  document.getElementById('cfg-clientid').value = CFG.clientId;
+  document.getElementById('cfg-filename').value = CFG.fileName;
+  document.getElementById('cfg-sheet').value = CFG.sheetName;
+  document.getElementById('cfg-location').value = CFG.location;
+  document.getElementById('cfg-modal').style.display = 'flex';
+}
+
+function saveConfig() {
+  CFG.clientId = document.getElementById('cfg-clientid').value.trim();
+  CFG.fileName = document.getElementById('cfg-filename').value.trim() || 'inventario_medicamentos.xlsx';
+  CFG.sheetName = document.getElementById('cfg-sheet').value.trim() || 'Inventario';
+  CFG.location = document.getElementById('cfg-location').value;
+  localStorage.setItem('cfg_clientId', CFG.clientId);
+  localStorage.setItem('cfg_fileName', CFG.fileName);
+  localStorage.setItem('cfg_sheetName', CFG.sheetName);
+  localStorage.setItem('cfg_location', CFG.location);
+  document.getElementById('cfg-modal').style.display = 'none';
+  document.getElementById('setup-banner').style.display = CFG.clientId ? 'none' : 'flex';
+  msalApp = null;
+  initMsal();
+  if (!account) {
+    document.getElementById('auth-screen').style.display = 'flex';
+    document.getElementById('app-screen').style.display = 'none';
+    document.getElementById('btn-signin').style.display = 'flex';
+  }
+}
+
+/* ═══════════════════════════════════════════════
+   INIT
+═══════════════════════════════════════════════ */
+window.addEventListener('DOMContentLoaded', () => {
+  initMsal();
+  if (!account) {
+    loadLocal();
+  }
+});
+</script>
+</body>
+</html>
